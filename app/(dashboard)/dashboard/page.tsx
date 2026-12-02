@@ -17,6 +17,11 @@ const LANG_KEY = "stratify_lang";
 
 type HistoryItem = {
   id: string;
+  recordId?: string;
+  kind?: "content" | "campaign";
+  originalText?: string;
+  platforms?: string[];
+  lang?: Lang;
   date: string;
   mode: "simple" | "campaign";
   preview: string;
@@ -84,6 +89,8 @@ export default function DashboardPage() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [generations, setGenerations] = useState(0);
+  const [limit, setLimit] = useState(5);
   const [showHistory, setShowHistory] = useState(false);
   const [dark, setDark] = useState(true);
   const [search, setSearch] = useState("");
@@ -92,10 +99,50 @@ export default function DashboardPage() {
   const [loadingHashtags, setLoadingHashtags] = useState<string | null>(null);
   const [improvingHook, setImprovingHook] = useState<string | null>(null);
 
+  const refreshHistory = async () => {
+    const response = await fetch("/api/history", {
+      cache: "no-store",
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !Array.isArray(data.items)) {
+      throw new Error(data.error || "HISTORY_FETCH_FAILED");
+    }
+
+    const remoteItems = data.items as HistoryItem[];
+    const remoteKeys = new Set(
+      remoteItems.map((item) => `${item.mode}:${item.preview}`)
+    );
+
+    // Keep older browser-only entries during the transition.
+    const legacyItems = loadHistory().filter(
+      (item) =>
+        !item.recordId &&
+        !remoteKeys.has(`${item.mode}:${item.preview}`)
+    );
+
+    setHistory([...remoteItems, ...legacyItems].slice(0, 100));
+  };
+
   useEffect(() => {
     setHistory(loadHistory());
+    refreshHistory().catch((err) =>
+      console.error("HISTORY_REFRESH_ERROR", err)
+    );
     const saved = localStorage.getItem(LANG_KEY) as Lang | null;
     if (saved && translations[saved]) setLang(saved);
+
+    fetch("/api/usage")
+      .then((res) => {
+        if (!res.ok) throw new Error("USAGE_FETCH_FAILED");
+        return res.json();
+      })
+      .then((data) => {
+        setGenerations(data.generations);
+        setLimit(data.limit);
+      })
+      .catch((err) => console.error("USAGE_ERROR", err));
   }, []);
 
   const changeLang = (newLang: Lang) => {
@@ -107,12 +154,6 @@ export default function DashboardPage() {
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
     );
-  };
-
-  const pushHistory = (item: HistoryItem) => {
-    const next = [item, ...loadHistory()].slice(0, MAX_HISTORY);
-    saveHistory(next);
-    setHistory(next);
   };
 
   const generate = async () => {
@@ -133,17 +174,27 @@ export default function DashboardPage() {
           body: JSON.stringify({ text, objective, brandVoice, lang }),
         });
         const data = await res.json();
+
+        if (typeof data.generations === "number") {
+          setGenerations(data.generations);
+        }
+        if (typeof data.limit === "number") {
+          setLimit(data.limit);
+        }
+        if (data.quota) {
+          if (typeof data.quota.generations === "number") {
+            setGenerations(data.quota.generations);
+          }
+          if (typeof data.quota.limit === "number") {
+            setLimit(data.quota.limit);
+          }
+        }
+
         if (!res.ok) throw new Error(data.error || String(t.error));
         setCampaign(data.campaign);
-        pushHistory({
-          id: Date.now().toString(),
-          date: new Date().toLocaleString(),
-          mode: "campaign",
-          preview: text.slice(0, 80) + (text.length > 80 ? "..." : ""),
-          brandVoice,
-          objective,
-          campaign: data.campaign,
-        });
+        await refreshHistory().catch((err) =>
+          console.error("HISTORY_REFRESH_ERROR", err)
+        );
       } else {
         const res = await fetch("/api/generate", {
           method: "POST",
@@ -151,16 +202,27 @@ export default function DashboardPage() {
           body: JSON.stringify({ text, platforms: selected, brandVoice, lang }),
         });
         const data = await res.json();
+
+        if (typeof data.generations === "number") {
+          setGenerations(data.generations);
+        }
+        if (typeof data.limit === "number") {
+          setLimit(data.limit);
+        }
+        if (data.quota) {
+          if (typeof data.quota.generations === "number") {
+            setGenerations(data.quota.generations);
+          }
+          if (typeof data.quota.limit === "number") {
+            setLimit(data.quota.limit);
+          }
+        }
+
         if (!res.ok) throw new Error(data.error || String(t.error));
         setResults(data.results);
-        pushHistory({
-          id: Date.now().toString(),
-          date: new Date().toLocaleString(),
-          mode: "simple",
-          preview: text.slice(0, 80) + (text.length > 80 ? "..." : ""),
-          brandVoice,
-          results: data.results,
-        });
+        await refreshHistory().catch((err) =>
+          console.error("HISTORY_REFRESH_ERROR", err)
+        );
       }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(t.error));
@@ -170,29 +232,58 @@ export default function DashboardPage() {
   };
 
   const rewrite = async (platform: string, content: string) => {
+    setError("");
     setRewriting(platform);
+
     try {
       const res = await fetch("/api/rewrite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: content, tone: "plus percutant et engageant", lang }),
+        body: JSON.stringify({
+          text: content,
+          tone: "plus percutant et engageant",
+          lang,
+        }),
       });
       const data = await res.json();
-      if (data.rewritten && results) {
+
+      if (typeof data.generations === "number") setGenerations(data.generations);
+      if (typeof data.limit === "number") setLimit(data.limit);
+      if (data.quota) {
+        if (typeof data.quota.generations === "number") setGenerations(data.quota.generations);
+        if (typeof data.quota.limit === "number") setLimit(data.quota.limit);
+      }
+
+      if (!res.ok) throw new Error(data.error || String(t.error));
+      if (typeof data.rewritten !== "string") throw new Error(String(t.error));
+
+      if (results) {
         setResults({
           ...results,
-          [platform]: { ...(results[platform] as object), post: data.rewritten, caption: data.rewritten, script: data.rewritten },
+          [platform]: {
+            ...(results[platform] as object),
+            post: data.rewritten,
+            caption: data.rewritten,
+            script: data.rewritten,
+          },
         });
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: unknown) {
+      console.error("REWRITE_ERROR", e);
+      setError(
+        e instanceof Error && e.message === "GENERATION_LIMIT_REACHED"
+          ? "Limite mensuelle de générations atteinte."
+          : String(t.error)
+      );
     } finally {
       setRewriting(null);
     }
   };
 
   const improveHook = async (platform: string, content: string) => {
+    setError("");
     setImprovingHook(platform);
+
     try {
       const res = await fetch("/api/hook", {
         method: "POST",
@@ -200,21 +291,44 @@ export default function DashboardPage() {
         body: JSON.stringify({ text: content, lang }),
       });
       const data = await res.json();
-      if (data.improved && results) {
+
+      if (typeof data.generations === "number") setGenerations(data.generations);
+      if (typeof data.limit === "number") setLimit(data.limit);
+      if (data.quota) {
+        if (typeof data.quota.generations === "number") setGenerations(data.quota.generations);
+        if (typeof data.quota.limit === "number") setLimit(data.quota.limit);
+      }
+
+      if (!res.ok) throw new Error(data.error || String(t.error));
+      if (typeof data.improved !== "string") throw new Error(String(t.error));
+
+      if (results) {
         setResults({
           ...results,
-          [platform]: { ...(results[platform] as object), post: data.improved, caption: data.improved, script: data.improved },
+          [platform]: {
+            ...(results[platform] as object),
+            post: data.improved,
+            caption: data.improved,
+            script: data.improved,
+          },
         });
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: unknown) {
+      console.error("HOOK_ERROR", e);
+      setError(
+        e instanceof Error && e.message === "GENERATION_LIMIT_REACHED"
+          ? "Limite mensuelle de générations atteinte."
+          : String(t.error)
+      );
     } finally {
       setImprovingHook(null);
     }
   };
 
   const fetchHashtags = async (platform: string, content: string) => {
+    setError("");
     setLoadingHashtags(platform);
+
     try {
       const res = await fetch("/api/hashtags", {
         method: "POST",
@@ -222,11 +336,25 @@ export default function DashboardPage() {
         body: JSON.stringify({ text: content, platform, lang }),
       });
       const data = await res.json();
-      if (data.hashtags) {
-        setHashtags((prev) => ({ ...prev, [platform]: data.hashtags }));
+
+      if (typeof data.generations === "number") setGenerations(data.generations);
+      if (typeof data.limit === "number") setLimit(data.limit);
+      if (data.quota) {
+        if (typeof data.quota.generations === "number") setGenerations(data.quota.generations);
+        if (typeof data.quota.limit === "number") setLimit(data.quota.limit);
       }
-    } catch (e) {
-      console.error(e);
+
+      if (!res.ok) throw new Error(data.error || String(t.error));
+      if (!Array.isArray(data.hashtags)) throw new Error(String(t.error));
+
+      setHashtags((prev) => ({ ...prev, [platform]: data.hashtags }));
+    } catch (e: unknown) {
+      console.error("HASHTAGS_ERROR", e);
+      setError(
+        e instanceof Error && e.message === "GENERATION_LIMIT_REACHED"
+          ? "Limite mensuelle de générations atteinte."
+          : String(t.error)
+      );
     } finally {
       setLoadingHashtags(null);
     }
@@ -323,26 +451,104 @@ export default function DashboardPage() {
   };
 
   const openHistoryItem = (item: HistoryItem) => {
+    setError("");
     setMode(item.mode);
+    if (item.platforms) setSelected(item.platforms);
     setResults(item.results || null);
     setCampaign(item.campaign || null);
     setBrandVoice(item.brandVoice || "");
     if (item.objective) setObjective(item.objective);
-    setText(item.preview.replace(/\.\.\.$/, ""));
+    setText(
+      item.originalText || item.preview.replace(/\.\.\.$/, "")
+    );
+    if (item.lang && translations[item.lang]) {
+      setLang(item.lang);
+    }
     setShowHistory(false);
   };
 
-  const clearHistory = () => {
-    localStorage.removeItem(HISTORY_KEY);
-    setHistory([]);
+  useEffect(() => {
+    const savedItem = sessionStorage.getItem("stratify_open_history_item");
+    if (!savedItem) return;
+
+    sessionStorage.removeItem("stratify_open_history_item");
+
+    try {
+      const item = JSON.parse(savedItem) as HistoryItem;
+
+      if (item && (item.mode === "simple" || item.mode === "campaign")) {
+        openHistoryItem(item);
+      }
+    } catch (error) {
+      console.error("HISTORY_RESTORE_ERROR", error);
+    }
+  }, []);
+
+  const clearHistory = async () => {
+    const confirmed = window.confirm(
+      lang === "fr"
+        ? "Supprimer définitivement tout votre historique ?"
+        : "Permanently delete your entire history?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch("/api/history", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "HISTORY_DELETE_FAILED");
+      }
+
+      localStorage.removeItem(HISTORY_KEY);
+      setHistory([]);
+    } catch (error) {
+      console.error("HISTORY_CLEAR_ERROR", error);
+      setError(String(t.error));
+    }
   };
 
-  const toggleFavorite = (id: string) => {
-    const updated = history.map((h) =>
-      h.id === id ? { ...h, favorite: !h.favorite } : h
-    );
-    saveHistory(updated);
-    setHistory(updated);
+  const toggleFavorite = async (id: string) => {
+    const item = history.find((entry) => entry.id === id);
+    if (!item) return;
+
+    const favorite = !item.favorite;
+
+    try {
+      if (item.recordId && item.kind) {
+        const response = await fetch("/api/history", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recordId: item.recordId,
+            kind: item.kind,
+            favorite,
+          }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "HISTORY_UPDATE_FAILED");
+        }
+      }
+
+      const updated = history.map((entry) =>
+        entry.id === id ? { ...entry, favorite } : entry
+      );
+
+      setHistory(updated);
+      saveHistory(updated.filter((entry) => !entry.recordId));
+    } catch (error) {
+      console.error("HISTORY_FAVORITE_ERROR", error);
+      setError(String(t.error));
+    }
   };
 
   const filteredHistory = history.filter(
@@ -375,7 +581,7 @@ export default function DashboardPage() {
               <option value="ja">日本語</option>
               <option value="id">Bahasa</option>
             </select>
-            <span className="text-xs text-slate-500">{history.length} gen.</span>
+            <span className="text-xs text-slate-500">{generations}/{limit} gen.</span>
             <button
               type="button"
               onClick={() => setDark((d) => !d)}

@@ -1,5 +1,29 @@
 export type Lang = "fr" | "en" | "es" | "pt" | "zh" | "hi" | "ar" | "de" | "ja" | "id";
 
+export const LANG_NAMES: Record<Lang, string> = {
+  fr: "French",
+  en: "English",
+  es: "Spanish",
+  pt: "Portuguese",
+  zh: "Chinese",
+  hi: "Hindi",
+  ar: "Arabic",
+  de: "German",
+  ja: "Japanese",
+  id: "Indonesian",
+};
+
+export function getLanguageCode(value: string): Lang {
+  const baseLanguage = value.trim().toLowerCase().split("-")[0] as Lang;
+  return baseLanguage in LANG_NAMES ? baseLanguage : "fr";
+}
+
+export function getLanguageName(value: string): string {
+  const baseLanguage = value.trim().toLowerCase().split("-")[0] as Lang;
+  return LANG_NAMES[baseLanguage] ?? LANG_NAMES.fr;
+}
+
+
 export const translations: Record<Lang, { [key: string]: string | string[] }> = {
   fr: {
     platforms: "Plateformes",

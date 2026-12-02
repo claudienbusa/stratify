@@ -12,6 +12,8 @@
     "@clerk/nextjs": "^6.39.8",
     "@google/genai": "^3.6.1",
     "@prisma/client": "^6.19.3",
+    "@upstash/ratelimit": "^2.2.3",
+    "@upstash/redis": "^1.41.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "lucide-react": "^1.71.0",
@@ -20,6 +22,7 @@
     "react": "^19.1.4",
     "react-dom": "^19.1.4",
     "sonner": "^2.0.8",
+    "stripe": "^23.2.0",
     "svix": "^1.99.1",
     "tailwind-merge": "^3.7.0",
     "zod": "^4.6.7"

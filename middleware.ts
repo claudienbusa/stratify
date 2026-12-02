@@ -1,8 +1,17 @@
-import { NextResponse } from "next/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-export function middleware() {
-  return NextResponse.next();
-}
+const isProtectedPage = createRouteMatcher([
+  "/dashboard(.*)",
+  "/campaigns(.*)",
+  "/history(.*)",
+  "/settings(.*)",
+]);
+
+export default clerkMiddleware(async (auth, req) => {
+  if (isProtectedPage(req)) {
+    await auth.protect();
+  }
+});
 
 export const config = {
   matcher: [

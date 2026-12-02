@@ -168,6 +168,9 @@ const content: Record<string, PricingContent> = {
 
 export default function PricingPage() {
   const [lang, setLang] = useState<Lang>("fr");
+  const [checkoutLoading, setCheckoutLoading] = useState<"PRO" | "AGENCY" | null>(null);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [checkoutNeedsSignIn, setCheckoutNeedsSignIn] = useState(false);
 
   const t = translations[lang] || translations.fr;
   const c = content[lang] || content.fr;
@@ -182,6 +185,44 @@ export default function PricingPage() {
   const changeLang = (newLang: Lang) => {
     setLang(newLang);
     localStorage.setItem(LANG_KEY, newLang);
+  };
+
+  const handleCheckout = async (plan: "PRO" | "AGENCY") => {
+    setCheckoutLoading(plan);
+    setCheckoutError("");
+    setCheckoutNeedsSignIn(false);
+
+    try {
+      const response = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+
+      const data = await response.json().catch(() => null) as
+        | { url?: string; error?: string }
+        | null;
+
+      if (response.status === 401) {
+        setCheckoutNeedsSignIn(true);
+        throw new Error("Connecte-toi pour continuer vers le paiement.");
+      }
+
+      if (!response.ok) {
+        throw new Error(data?.error || "Impossible de démarrer le paiement.");
+      }
+
+      if (!data?.url) {
+        throw new Error("Stripe n'a pas retourné de lien de paiement.");
+      }
+
+      window.location.assign(data.url);
+    } catch (error) {
+      setCheckoutError(
+        error instanceof Error ? error.message : "Une erreur est survenue."
+      );
+      setCheckoutLoading(null);
+    }
   };
 
   const plans = [
@@ -250,6 +291,19 @@ export default function PricingPage() {
         </div>
       </header>
 
+      {checkoutError && (
+        <div className="max-w-5xl mx-auto px-6 pt-6">
+          <div role="alert" className="rounded-xl border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-200">
+            <p>{checkoutError}</p>
+            {checkoutNeedsSignIn && (
+              <Link href="/sign-in" className="mt-2 inline-block underline">
+                Se connecter
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       <main className="max-w-6xl mx-auto px-6 py-16">
         <div className="text-center mb-12">
           <h1 className="text-4xl font-bold mb-4">{c.title}</h1>
@@ -301,10 +355,13 @@ export default function PricingPage() {
 ) : (
   <button
     type="button"
-    disabled
-    className="block w-full text-center py-3 rounded-xl font-medium bg-slate-800 text-slate-400 cursor-not-allowed"
+    onClick={() => void handleCheckout(plan.id === "pro" ? "PRO" : "AGENCY")}
+    disabled={checkoutLoading !== null}
+    className="block w-full text-center py-3 rounded-xl font-medium bg-violet-600 hover:bg-violet-500 disabled:opacity-60 disabled:cursor-not-allowed"
   >
-    Bientôt disponible
+    {checkoutLoading === (plan.id === "pro" ? "PRO" : "AGENCY")
+      ? "Chargement..."
+      : plan.cta}
   </button>
 )}
             </div>

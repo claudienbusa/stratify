@@ -45,3 +45,10 @@ next-env.d.ts
 .env
 .env.local
 .env*.local
+# Local development backups
+*.bak
+*.backup
+*.save
+*.save.*
+
+/backups/

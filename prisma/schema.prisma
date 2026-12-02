@@ -8,16 +8,23 @@ datasource db {
 }
 
 model User {
-  id          String     @id @default(cuid())
-  clerkId     String     @unique
-  email       String     @unique
-  name        String?
-  plan        String     @default("FREE")
-  generations Int        @default(0)
-  contents    Content[]
-  campaigns   Campaign[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id                   String     @id @default(cuid())
+  clerkId              String     @unique
+  email                String     @unique
+  name                 String?
+  plan                 String     @default("FREE")
+  generations          Int        @default(0)
+  generationPeriod     DateTime?
+  stripeCustomerId     String?    @unique
+  stripeSubscriptionId String?    @unique
+  subscriptionStatus   String?
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean    @default(false)
+  contents             Content[]
+  campaigns            Campaign[]
+  brandProfile         BrandProfile?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
 }
 
 model Content {
@@ -25,21 +32,61 @@ model Content {
   originalText String
   platforms    String[]
   results      Json
+  brandVoice   String?
+  lang         String   @default("fr")
+  favorite     Boolean  @default(false)
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Campaign {
-  id          String   @id @default(cuid())
-  title       String
-  description String?
-  status      String   @default("draft")
-  results     Json?
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  title        String
+  originalText String?
+  brandVoice   String?
+  objective    String?
+  lang         String   @default("fr")
+  favorite     Boolean  @default(false)
+  description  String?
+  status       String   @default("draft")
+  results      Json?
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  @@index([userId])
+  @@index([userId, createdAt])
+}
+
+model StripeEvent {
+  id             String   @id
+  type           String
+  subscriptionId String?
+  stripeCreatedAt Int?
+  createdAt      DateTime @default(now())
+
+  @@index([type, createdAt])
+  @@index([subscriptionId, stripeCreatedAt])
+}
+
+
+model BrandProfile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brandName          String   @default("")
+  description        String   @default("")
+  industry           String   @default("")
+  targetAudience     String   @default("")
+  tone               String   @default("")
+  writingStyle       String   @default("")
+  values             String   @default("")
+  preferredWords     String   @default("")
+  avoidedWords       String   @default("")
+  customInstructions String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
